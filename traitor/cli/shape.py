@@ -89,19 +89,16 @@ def shape(
         measurements_file_name = measurements_file.with_suffix("").name
         out_dir = Path(f"{measurements_file_name}_shape")
 
-    try:
-        out_dir.mkdir(parents=True, exist_ok=True)  # !!!!!
-    except FileExistsError as err:
-        msg = f'ERROR: output directory "{out_dir}" already exists.\n'
-        sys.stderr.write(msg)
+    if out_dir.exists():
+        sys.stderr.write(f'ERROR: output directory "{out_dir}" already exists.\n')
         sys.exit(1)
+    out_dir.mkdir(parents=True)
 
     import pandas as pd
     import numpy as np
     import sklearn.decomposition
     import sklearn.cluster
     import pyefd
-    import sys
     import tqdm
     from ..defaults import DEFAULT_N_CONTOUR_VERTICES
 
