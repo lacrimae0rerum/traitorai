@@ -128,23 +128,24 @@ def shape(
     # elliptic Fourier analysis
     coeffs = []
     print("Calculating Fourier descriptors ...")
+    # NOTE: pyefd does not raise RuntimeWarning as an exception (there is no
+    # global warnings-to-errors filter here), so wrapping this call in a
+    # try/except RuntimeWarning was dead code that silenced nothing. Let any
+    # numeric warning propagate normally instead of masking it.
     for c in tqdm.tqdm(contours):
-        try:
-            coeffs.append(pyefd.elliptic_fourier_descriptors(c, order=descriptors))
-        except RuntimeWarning as w:
-            print(w)
+        coeffs.append(pyefd.elliptic_fourier_descriptors(c, order=descriptors))
     print("Done.")
 
     # PCA
     print("Running PCA ...")
     x = np.array([c.ravel() for c in tqdm.tqdm(coeffs)])
-    pca = sklearn.decomposition.PCA(n_pcs)
+    pca = sklearn.decomposition.PCA(n_pcs, random_state=0)
     pca.fit(x)
     r = pca.transform(x)
     print("Done.")
 
     # K-Means
-    km = sklearn.cluster.KMeans(n_clusters=n_clusters)
+    km = sklearn.cluster.KMeans(n_clusters=n_clusters, random_state=0)
     print("Fitting K-Means ...")
     km.fit(r)
     print("Done.")
@@ -153,6 +154,10 @@ def shape(
     # write outputs
     import pickle
 
+    # SECURITY (CWE-502): the pca.pkl and km.pkl files below are Python pickles.
+    # Deserializing a pickle executes arbitrary code, so these files must ONLY
+    # ever be loaded from a trusted source you produced yourself. Never load a
+    # .pkl received from an untrusted or third party.
     pca_file = out_dir / "pca.pkl"
     with open(pca_file, "wb") as f:
         pickle.dump(pca, f)

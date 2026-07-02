@@ -269,7 +269,6 @@ def measure(
     n_vertices: int = DEFAULT_N_CONTOUR_VERTICES,
 ):
     import numpy as np
-    from ..defaults import IMAGE_EXTENSIONS
 
     if out_file is None:
         input_dir_name = input_dir.name
