@@ -22,14 +22,24 @@ scipy = ">=1.10.0"
 # that closes CVE-2023-4863 (libwebp) and CVE-2023-50447 (ImageMath RCE).
 pillow = ">=10.3.0"
 cloup = "^1.0.0"
-tqdm = "^4.64.1"
+# tqdm floor raised to 4.66.3 to close CVE-2024-34062 (arbitrary code execution
+# via crafted CLI parameters in tqdm.cli).
+tqdm = ">=4.66.3"
 pyefd = "^1.6.0"
 matplotlib = "^3.6.0"
+# fonttools is a transitive dependency of matplotlib; declared directly to enforce
+# a patched floor that closes CVE-2023-45139 (XXE in the OT-SVG table) and
+# CVE-2025-66034 (subsetting/decompression DoS).
+fonttools = ">=4.60.2"
 
 [tool.poetry.dev-dependencies]
-black = "^22.8.0"
+# black floor raised to 24.3.0 to close PYSEC-2024-48 and CVE-2026-32274 (ReDoS in
+# the string-quote handling). 24.x still supports Python >=3.8, so 3.11 is fine.
+black = ">=24.3.0"
 mypy = "^0.971"
-pytest = "^7.1.3"
+# pytest floor raised to 9.0.3 to close CVE-2025-71176 (insecure /tmp handling,
+# symlink attack via predictable pytest-of-{user} path on UNIX).
+pytest = ">=9.0.3"
 # pyinstaller 5.x caps Python at <3.11; bumped to 6.x for py3.11-3.13 support.
 pyinstaller = "^6.0.0"
 
