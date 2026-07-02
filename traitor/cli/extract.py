@@ -34,13 +34,13 @@ def run_single(
             if "," in background_color:
                 try:
                     bg_col = [int(s) for s in background_color.split(",")][:3]
-                except:
+                except ValueError:
                     sys.stderr.write("ERROR: could not parse background_color.\n")
                     sys.exit(1)
             elif "#" in background_color:
                 try:
                     bg_col = [b for b in bytes.fromhex(background_color[1:])]
-                except:
+                except ValueError:
                     sys.stderr.write("ERROR: could not parse background_color.\n")
                     sys.exit(1)
             else:

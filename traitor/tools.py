@@ -103,7 +103,7 @@ def _segment_image_approx(
 
     import sklearn.cluster
 
-    km = sklearn.cluster.KMeans(n_clusters=k)
+    km = sklearn.cluster.KMeans(n_clusters=k, random_state=0)
     km.fit(
         pixel_values[np.random.choice(np.arange(pixel_values.shape[0]), n_pixels), :]
     )
@@ -223,7 +223,7 @@ def get_minsize_adaptive(
     contours = get_contours(bin_image, min_size=1)
     contours_sizes = np.array([polygon_area(c) for c in contours])
 
-    _, cl, _ = sklearn.cluster.k_means(contours_sizes.reshape(-1, 1), 2)
+    _, cl, _ = sklearn.cluster.k_means(contours_sizes.reshape(-1, 1), 2, random_state=0)
     cl_mean_sizes = [np.mean(contours_sizes[cl == i]) for i in np.unique(cl)]
     max_noise_size = contours_sizes[cl == np.argmin(cl_mean_sizes)].max()
     min_obj_size = contours_sizes[cl == np.argmax(cl_mean_sizes)].min()
@@ -318,7 +318,7 @@ def rotate_upright(points: np.ndarray, box_type: str = "ellipse"):
         xy, wh, angle = cv2.fitEllipse(points)
     else:
         msg = f'Unknown box_type "{box_type}".'
-        raise Exception(msg)
+        raise ValueError(msg)
 
     theta = np.radians(angle)
     c, s = np.cos(theta), np.sin(theta)
@@ -372,7 +372,7 @@ def align_shapes(a: np.ndarray, b: np.ndarray):
 def primary_colors(
     image: np.ndarray, mask: Optional[np.ndarray] = None, n_colors: int = 5
 ):
-    km = sklearn.cluster.KMeans(n_clusters=n_colors, n_init=3)
+    km = sklearn.cluster.KMeans(n_clusters=n_colors, n_init=3, random_state=0)
 
     if not mask is None:
         pixel_values = image[mask != 0].reshape((-1, image.shape[2]))
