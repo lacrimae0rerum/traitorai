@@ -1,3 +1,12 @@
+"""Shared image-processing and geometry helpers used by extract, align and measure.
+
+Every stage of the traitor pipeline (extract -> align -> measure) leans on this
+module for segmentation, contour handling, resampling, alignment and colour
+analysis. Keeping these routines here avoids duplicating OpenCV/scikit-image
+boilerplate across the three CLI commands. `shape` additionally reuses
+`geometric_median` for its cluster visualisation.
+"""
+
 import warnings
 from pathlib import Path
 
@@ -23,6 +32,22 @@ def segment_image(
     bg_col: Optional[Iterable[int]] = None,
     n_bg_clusters: int = 1,
 ) -> np.ndarray:
+    """Segment an RGB image into foreground/background via K-Means on raw pixel colour.
+
+    Clusters the image's raw RGB pixel values into `k` colour groups and marks
+    the group(s) identified as background (either the largest cluster, or the
+    cluster(s) closest to `bg_col` if given) as False in the returned mask.
+
+    Args:
+        image: Input image as an array (H, W, 3).
+        k: Number of K-Means colour clusters.
+        bg_col: Optional RGB triplet used to pick the background cluster by
+            colour distance instead of by cluster size.
+        n_bg_clusters: Number of clusters to treat as background.
+
+    Returns:
+        Binary mask (H, W) where True marks foreground pixels.
+    """
     pixel_values = image.reshape((-1, 3)).astype(np.float32)
 
     _, labels, (centers) = cv2.kmeans(
@@ -59,6 +84,23 @@ def segment_image2(
     bg_col: Optional[Iterable[int]] = None,
     n_bg_clusters: int = 1,
 ) -> np.ndarray:
+    """Segment an RGB image into foreground/background via K-Means on Lab chroma.
+
+    Same strategy as `segment_image`, but clusters on the `a`/`b` channels of
+    CIE Lab colour space instead of raw RGB, so that lighting/brightness
+    differences don't split what should be a single background cluster. This
+    is the segmenter `extract` uses by default (non-adaptive path).
+
+    Args:
+        image: Input image as an array (H, W, 3), RGB order.
+        k: Number of K-Means colour clusters.
+        bg_col: Optional RGB triplet used to pick the background cluster by
+            colour distance instead of by cluster size.
+        n_bg_clusters: Number of clusters to treat as background.
+
+    Returns:
+        Binary mask (H, W) where True marks foreground pixels.
+    """
     # lab color space to ignore "brightness"
     image = skimage.color.rgb2lab(image)
 
@@ -130,6 +172,20 @@ def _segment_image_approx(
 
 
 def get_contours(bin_image: np.ndarray, min_size: float) -> List[np.ndarray]:
+    """Extract external contours from a binary mask, discarding small blobs.
+
+    The mask's outer border is cleared first so that objects touching the
+    image edge don't produce an artificial contour along the border itself.
+
+    Args:
+        bin_image: Binary (or 0/255) mask.
+        min_size: Minimum polygon area (in `polygon_area` units) for a
+            contour to be kept.
+
+    Returns:
+        List of contours as (N, 2) arrays of (row, col) points, one per
+        detected object larger than `min_size`.
+    """
     bin_image = bin_image.copy()
     bin_image[:, 0] = False
     bin_image[:, -1] = False
@@ -192,12 +248,34 @@ def segment_image_adaptive(
 
 
 def polygon_area(xy: np.ndarray) -> np.ndarray:
+    """Compute a polygon's area using the shoelace formula.
+
+    Args:
+        xy: (N, 2) array of polygon vertex coordinates, in order.
+
+    Returns:
+        The polygon's area (always non-negative, regardless of winding order).
+    """
     return 0.5 * np.abs(
         np.dot(xy[:, 0], np.roll(xy[:, 1], 1)) - np.dot(xy[:, 1], np.roll(xy[:, 0], 1))
     )
 
 
 def resample_polygon(xy: np.ndarray, n_points: int = 100) -> np.ndarray:
+    """Resample a polygon's outline to exactly `n_points`, evenly spaced by arc length.
+
+    This is what makes contours from different images comparable: every
+    resampled contour has the same number of vertices, positioned at equal
+    fractions of the perimeter, regardless of how many raw points the
+    original contour had.
+
+    Args:
+        xy: (N, 2) array of polygon vertex coordinates, in order.
+        n_points: Number of output points, evenly spaced along the perimeter.
+
+    Returns:
+        (n_points, 2) array of resampled coordinates.
+    """
     # Cumulative Euclidean distance between successive polygon points.
     # This will be the "x" for interpolation
     d = np.cumsum(np.r_[0, np.sqrt((np.diff(xy, axis=0) ** 2).sum(axis=1))])
@@ -257,6 +335,17 @@ def filter_bin_image(
     min_size: int = 256,
     area_threshold: int = 256,
 ) -> np.ndarray:
+    """Clean up a binary mask: erode/dilate noise, drop small blobs, fill small holes.
+
+    Args:
+        bin_image: Binary mask to clean up.
+        min_size: Minimum object size (in pixels) to keep; smaller blobs are
+            treated as noise and removed.
+        area_threshold: Maximum hole size (in pixels) to fill inside kept objects.
+
+    Returns:
+        The cleaned binary mask.
+    """
     bin_image = skimage.morphology.binary_erosion(bin_image)
     bin_image = skimage.morphology.binary_dilation(bin_image)
     bin_image = skimage.morphology.remove_small_objects(bin_image, min_size=min_size)
@@ -272,6 +361,17 @@ def get_bbox(
     padding: Iterable[int] = (5, 5, 5, 5),
     image_shape: Optional[Iterable[int]] = None,
 ) -> np.ndarray:
+    """Compute a padded, image-clamped bounding box around a contour.
+
+    Args:
+        contour: (N, 2) array of (row, col) contour points.
+        padding: Padding in pixels as (top, bottom, right, left).
+        image_shape: If given, clamps the bounding box to stay within these
+            image bounds instead of extending past the image edges.
+
+    Returns:
+        Bounding box as `[x1, y1, x2, y2]`.
+    """
     padding = np.array(padding)
 
     y1, x1 = np.floor(contour.min(axis=0)).astype(int) - [padding[0], padding[3]]
@@ -297,6 +397,21 @@ def extract_subimage(
     padding: Iterable[int] = (5, 5, 5, 5),
     remove_background: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Crop the bounding box around a contour out of an image, with its mask.
+
+    Args:
+        contour: (N, 2) array of (row, col) contour points.
+        image: Full image to crop from.
+        padding: Padding in pixels as (top, bottom, right, left), passed to
+            `get_bbox`.
+        remove_background: If True, zero out every pixel outside the contour
+            mask in the returned subimage.
+
+    Returns:
+        Tuple of `(sub_image, mask, bbox)`: the cropped image, its boolean
+        contour mask (same shape as `sub_image`'s first two dims), and the
+        bounding box used for the crop.
+    """
     padding = np.array(padding)
 
     bbox = get_bbox(contour=contour, padding=padding, image_shape=image.shape)
@@ -312,6 +427,25 @@ def extract_subimage(
 
 
 def rotate_upright(points: np.ndarray, box_type: str = "ellipse"):
+    """Rotate a set of points so their fitted bounding shape is axis-aligned.
+
+    Fits either a minimum-area rectangle or an ellipse to `points`, then
+    rotates all points around their centroid by the angle needed to make
+    that fitted shape upright. Used by `align` to give every extracted
+    contour a consistent orientation before comparison.
+
+    Args:
+        points: (N, 2) array of point coordinates.
+        box_type: Shape to fit before computing the rotation angle: "box"
+            (`cv2.minAreaRect`) or "ellipse" (`cv2.fitEllipse`).
+
+    Returns:
+        Tuple of `(points_rot, angle)`: the rotated points and the rotation
+        angle in degrees.
+
+    Raises:
+        ValueError: If `box_type` is neither "box" nor "ellipse".
+    """
     if box_type == "box":
         xy, wh, angle = cv2.minAreaRect(points)
     elif box_type == "ellipse":
@@ -332,6 +466,25 @@ def rotate_upright(points: np.ndarray, box_type: str = "ellipse"):
 
 
 def align_shapes(a: np.ndarray, b: np.ndarray):
+    """Find the best rotational alignment of contour `b` onto reference `a`.
+
+    Both contours are first centred and scale-normalised. Since contour
+    starting points are arbitrary, this tries every possible rotation of
+    `b`'s point order (via `orthogonal_procrustes`) and keeps whichever
+    alignment minimises disparity with `a`. Used by `align` to make contours
+    from different images directly comparable point-by-point.
+
+    Args:
+        a: (N, 2) reference contour, used as-is (not cyclically shifted).
+        b: (N, 2) contour to align onto `a`. Must have the same number of
+            points as `a`.
+
+    Returns:
+        Tuple of `(b_aligned, best_i, best_rotation, best_scale, best_disparity)`:
+        the rotated/aligned version of `b`, the index at which `b` was cut to
+        find the best starting point, the rotation matrix, the Procrustes
+        scale factor, and the resulting disparity (sum of squared differences).
+    """
     a = np.array(a, dtype=np.double, copy=True)
     b = np.array(b, dtype=np.double, copy=True)
 
@@ -372,6 +525,18 @@ def align_shapes(a: np.ndarray, b: np.ndarray):
 def primary_colors(
     image: np.ndarray, mask: Optional[np.ndarray] = None, n_colors: int = 5
 ):
+    """Find the dominant colours of an image (or masked region) via K-Means.
+
+    Args:
+        image: Input image as an array (H, W, C).
+        mask: Optional mask restricting which pixels are clustered (only
+            non-zero positions are considered). If None, all pixels are used.
+        n_colors: Number of K-Means colour clusters to fit.
+
+    Returns:
+        Tuple of `(colors, counts)`: cluster centre colours and their pixel
+        counts, both sorted from most to least common.
+    """
     km = sklearn.cluster.KMeans(n_clusters=n_colors, n_init=3, random_state=0)
 
     if not mask is None:
@@ -398,6 +563,20 @@ def resize_image(
     height: Optional[int] = None,
     order: int = 1,
 ):
+    """Resize an image to a target width or height, preserving aspect ratio.
+
+    Args:
+        image: Input image.
+        width: Target width in pixels. Ignored if `height` is given.
+        height: Target height in pixels. Takes precedence over `width` if
+            both are given.
+        order: Interpolation order passed to `skimage.transform.resize`
+            (0 = nearest, 1 = bilinear, etc.).
+
+    Returns:
+        The resized image, or the original image unchanged if neither
+        `width` nor `height` is given.
+    """
     h, w = image.shape[:2]
 
     if width is None and height is None:
@@ -414,6 +593,20 @@ def resize_image(
 
 
 def reset_starting_point(contour: np.ndarray) -> np.ndarray:
+    """Cyclically shift a contour so it starts at the point closest to the top-middle.
+
+    Contours from `cv2.findContours` start at an arbitrary point. Forcing a
+    consistent starting point (nearest the horizontal midpoint, above the
+    vertical midpoint) makes contours from different objects comparable
+    without running full alignment. Used by `measure` before writing contour
+    coordinates to the CSV.
+
+    Args:
+        contour: (N, 2) array of (row, col) contour points.
+
+    Returns:
+        The same points, cyclically shifted to start near the top-middle.
+    """
     best_i = 0
     best_d = np.inf
     mid_x = (contour[:, 1].max() - contour[:, 1].min()) / 2 + contour[:, 1].min()
@@ -435,6 +628,24 @@ def reset_starting_point(contour: np.ndarray) -> np.ndarray:
 
 # source: https://stackoverflow.com/a/30305181/5665958
 def geometric_median(X, eps=1e-5):
+    """Compute the geometric median of a set of points via Weiszfeld's algorithm.
+
+    The geometric median is the point minimising the sum of Euclidean
+    distances to all points in `X`; unlike the arithmetic mean, it is robust
+    to outliers. Used by `shape` to find a representative point per cluster
+    in PCA space for cluster visualisation.
+
+    Args:
+        X: (n_samples, n_dims) array of points.
+        eps: Convergence tolerance; iteration stops once successive estimates
+            move less than this distance.
+
+    Returns:
+        A 1D array of shape `(n_dims,)` -- NOT `(1, n_dims)`. Callers that
+        feed this into APIs expecting a 2D sample matrix (e.g.
+        `sklearn`'s `inverse_transform`) must reshape it themselves, e.g.
+        with `.reshape(1, -1)`.
+    """
     y = np.mean(X, 0)
 
     while True:

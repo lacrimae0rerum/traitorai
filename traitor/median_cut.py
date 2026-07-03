@@ -1,3 +1,11 @@
+"""Median cut colour quantisation used to summarise the dominant colours of a mask.
+
+Implements the classic median-cut algorithm to reduce an image's palette to a
+small set of representative colours. `measure` uses this to compute the
+`surface_structure` and dominant-colour trait columns without pulling in a
+heavier clustering dependency for a task this simple.
+"""
+
 import numpy as np
 import skimage
 from typing import Optional

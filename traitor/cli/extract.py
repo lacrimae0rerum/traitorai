@@ -1,3 +1,12 @@
+"""`traitor extract` -- segments subjects out of raw photographs.
+
+Reads every image in the input directory, isolates the foreground subject
+from its background using `traitor.tools.segment_image2` (or the adaptive
+segmenter with `--adaptive`), and writes the resulting mask plus optional
+bounding boxes and contour overlays to the output directory. This is the
+first stage of the extract -> align -> measure pipeline.
+"""
+
 import sys
 from pathlib import Path
 from typing import Iterable, Optional, Tuple
@@ -170,7 +179,7 @@ def single_wrapped(args):
             resolve_path=True,
             path_type=Path,
         ),
-        help="Directory containing images in PNG format.",
+        help="Directory containing images in JPG, JPEG, PNG or GIF format.",
         required=True,
     ),
     option(

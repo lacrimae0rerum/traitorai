@@ -1,3 +1,7 @@
+"""Defines the `traitor` cloup CLI group and registers its four subcommands:
+extract, align, measure and shape.
+"""
+
 from cloup import group, version_option, help_option
 
 from .. import __version__

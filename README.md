@@ -12,7 +12,8 @@ Traitor is published in Methods in Ecology and Evolution: [Automated extraction 
 
 ### Requirements
 
-Python versions 3.7 to 3.11.
+Python >=3.11,<3.14.
+
 For new users, we recommend Python installation via Conda, an open-source package management system for Python and R, which also includes facilities for environment management. See the official installation guide for further information.
 
 To install Conda (miniconda), visit:
@@ -45,13 +46,43 @@ Test your installation:
 traitor -h
 ```
 
+### Development installation
+
+Traitor uses [Poetry](https://python-poetry.org/) to manage dependencies. To set up a development environment:
+
+```bash
+git clone https://github.com/TankredO/traitor
+cd traitor
+poetry install
+```
+
+Alternatively, with a plain `venv`:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
+
+To run the test suite:
+
+```bash
+poetry run pytest -v
+```
+
+or, with a `.venv` set up directly:
+
+```bash
+.venv/bin/python -m pytest -v
+```
+
 ## Functionality
 
 ### Overview
 
 ![Overview](./images/overview.png)
 
-All Traitor’s functionality can be accessed using the Traitor commandline application in your CLI. Trator is able to process multiple images simultaneously and measures all traits with only three commands: `extract`, `align`, and `measure`.
+All Traitor's functionality can be accessed using the Traitor commandline application in your CLI. Traitor is able to process multiple images simultaneously and extracts and measures traits through a pipeline of four commands: `extract`, `align`, `measure`, and `shape` (the last one experimental).
 
 ### Help
 
@@ -65,7 +96,7 @@ a) Obtain general information about Traitor and its commands:
 traitor -h
 ```
 
-b) Obtain information on the command extract (same applies to align and measure):
+b) Obtain information on the command extract (same applies to align, measure and shape):
 
 ```bash
 traitor extract -h
@@ -77,7 +108,8 @@ traitor extract -h
 Detect objects and extract their contours/masks from images.
 
 Required options:
-  -i, --image_dir DIRECTORY    Directory containing images in PNG format.
+  -i, --image_dir DIRECTORY    Directory containing images in JPG, JPEG, PNG
+                               or GIF format.
                                [required]
   -o, --out_dir DIRECTORY      A directory with the specified name will be
                                created if it does not exist. By default the
@@ -166,7 +198,7 @@ traitor align -i "images" -m "images_extracted" -o "images_aligned"
 b) Directories will be searched for and created in the current working directory. Include the path to specify other directories:
 
 ```bash
-traitor extract -i "Projects/proj_X/images" -m "Projects/proj_X/images_extracted" -o "Projects/proj_X/images_aligned"
+traitor align -i "Projects/proj_X/images" -m "Projects/proj_X/images_extracted" -o "Projects/proj_X/images_aligned"
 ```
 
 ### 3. Measure
@@ -204,7 +236,7 @@ traitor measure -i "images_aligned"
 b) Directories will be searched for and created in the current working directory. Include the path to specify other directories:
 
 ```bash
-traitor extract -i "Projects/proj_X/images_aligned" -o "Projects/proj_X/objects_measurements.csv"
+traitor measure -i "Projects/proj_X/images_aligned" -o "Projects/proj_X/objects_measurements.csv"
 ```
 
 c) Specify output of 8 dominant colours:
@@ -212,6 +244,63 @@ c) Specify output of 8 dominant colours:
 ```bash
 traitor measure -i "images_aligned" -n 8
 ```
+
+#### Output CSV schema
+
+The CSV produced by `measure` has one row per detected object, with these column groups, in order:
+
+| Group | Columns | Description |
+|-------|---------|--------------|
+| Metadata | `image_name`, `image_file`, `mask_file`, `group` | Identifiers for the source image, mask and align-output subdirectory the object came from. |
+| Shape | `length`, `width`, `aspect_ratio`, `area`, `perimeter`, `surface_structure`, `solidity`, `circularity` | Morphometric traits computed from the object's mask and convex hull. |
+| Colour | `R_median`, `G_median`, `B_median`, `R_mean`, `G_mean`, `B_mean`, `sR_median`, `sG_median`, `sB_median`, `sR_mean`, `sG_mean`, `sB_mean`, `rgb_N_*` | Median/mean colour (gamma-corrected RGB and raw sRGB) plus `N` dominant colours (`rgb_0_r`, `rgb_0_g`, `rgb_0_b`, `rgb_0_frac`, ...) obtained via median-cut quantisation (`-n`/`--n_colors`). |
+| Contour | `x_0, y_0, x_1, y_1, ..., x_49, y_49` | The object's 50-vertex resampled contour (`DEFAULT_N_CONTOUR_VERTICES` in `traitor/defaults.py`), always the **last 100 columns** of the file. |
+
+The `shape` command reads the contour columns **by position** (the last `N * 2` columns), not by name. If you add or reorder columns upstream of the contour block, `shape` will silently read the wrong data. See [docs/adr/0002-csv-schema-by-name.md](docs/adr/0002-csv-schema-by-name.md) for the proposed fix (a name-based schema).
+
+### 4. Shape (experimental)
+
+```bash
+<EXPERIMENTAL> Calculate shape clusters.
+
+Required options:
+  -i, --measurements_file FILE  Input measurements (CSV) file as produced by
+                                the measure command.  [required]
+  -o, --out_dir DIRECTORY       Output directory. Will be created if it does
+                                not exist. By default a directory with the
+                                name "<MEASUREMENTS_FILE_NAME>_shape" will be
+                                created in the current working directory
+                                (/Users/tankred/python_projects/traitor).
+
+Clustering options:
+  -k, --n_clusters INTEGER RANGE   Number of shape clusters.  [default: 5;
+                                   x>=2]
+  -d, --descriptors INTEGER RANGE  Number of Fourier descriptors to use for
+                                   shape approximation.  [default: 10; x>=1]
+  -p, --n_pcs INTEGER RANGE        Number of principal coordinates of the
+                                   Fourier descriptors to retain for
+                                   clustering.  [default: 5; x>=1]
+
+Other options:
+  -h, --help  Show this message and exit.
+```
+
+`shape` groups objects by outline shape: it fits elliptic Fourier descriptors to each object's contour, reduces them with PCA, and clusters the result with K-Means. It is marked `<EXPERIMENTAL>` because its contract with `measure`'s output is positional, not by column name (see the note above and ADR-0002).
+
+#### Example (enter code in your CLI):
+
+```bash
+traitor shape -i "images_aligned_measurements.csv" -o "shape_clusters" -k 4
+```
+
+This writes five files to the output directory:
+
+- `pca.pkl`, `km.pkl` — the fitted PCA and K-Means models (Python pickles).
+- `coeffs.csv` — elliptic Fourier coefficients per object.
+- `pcs.csv` — principal components per object.
+- `cl.csv` — cluster assignment per object.
+
+**Security note:** `pca.pkl` and `km.pkl` are Python pickles. Deserialising a pickle can execute arbitrary code, so only ever load one you produced yourself — never a `.pkl` received from an untrusted or third-party source. See [docs/adr/0002-csv-schema-by-name.md](docs/adr/0002-csv-schema-by-name.md) for the related discussion on `shape`'s input contract.
 
 ## Example analysis
 
@@ -286,4 +375,30 @@ The output will be placed in 3 folders:
 traitor measure -i "traitor_test_aligned" -o "traitor_test_measurements.csv"
 ```
 
-This will write a CSV file with all extracted measurements to `traitor_test_measurements.csv`.
+This will write a CSV file with all extracted measurements to `traitor_test_measurements.csv` (see [output schema](#output-csv-schema) above).
+
+## Dependencies
+
+Runtime dependencies (see `pyproject.toml` for exact version constraints):
+
+- [scikit-image](https://scikit-image.org/) — image segmentation, morphology, region properties.
+- [scikit-learn](https://scikit-learn.org/) — K-Means clustering, PCA.
+- [opencv-python](https://github.com/opencv/opencv-python) — contour detection, image I/O.
+- [numpy](https://numpy.org/) — array operations.
+- [pandas](https://pandas.pydata.org/) — CSV I/O and tabular data.
+- [scipy](https://scipy.org/) — Procrustes alignment, geometric median.
+- [pillow](https://python-pillow.org/) — image format support (transitive, pinned directly for security).
+- [cloup](https://cloup.readthedocs.io/) — CLI option groups on top of Click.
+- [tqdm](https://tqdm.github.io/) — progress bars.
+- [pyefd](https://github.com/hbldh/pyefd) — elliptic Fourier descriptors.
+- [matplotlib](https://matplotlib.org/) — shape cluster visualisation (`shape` command).
+- [fonttools](https://github.com/fonttools/fonttools) — transitive dependency of matplotlib, pinned directly for security.
+
+## Project documentation
+
+- [docs/adr/](docs/adr/) — architecture decision records (proposed refactors, pipeline layout, CSV schema, module decomposition).
+- [docs/testing-strategy.md](docs/testing-strategy.md) — current test coverage, risk matrix against the ADRs, and known gaps.
+
+## License
+
+MIT License. Copyright (c) 2022 Tankred Ott. See [LICENSE](LICENSE) for the full text.

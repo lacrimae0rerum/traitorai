@@ -1,3 +1,15 @@
+"""`traitor measure` -- computes morphological and colour traits from aligned objects.
+
+Reads the extractions/masks/contours produced by `align`, and for each
+object computes shape traits (length, width, aspect ratio, area, perimeter,
+solidity, circularity, surface structure), colour traits (median/mean RGB
+and sRGB, dominant colours via median-cut quantisation) and writes them to a
+single CSV alongside the object's resampled contour coordinates (the last
+`DEFAULT_N_CONTOUR_VERTICES * 2` columns; see ADR-0002 for the schema
+rationale). This is the third stage of the pipeline; its CSV output is the
+input to the optional `shape` command.
+"""
+
 import sys
 from pathlib import Path
 from typing import Optional

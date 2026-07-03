@@ -1,3 +1,12 @@
+"""`traitor align` -- rotates and re-crops extracted objects into a common orientation.
+
+Reads the masks and images produced by `extract`, orients each contour
+upright via elliptic Fourier approximation and Procrustes alignment
+(`traitor.tools.align_shapes`), and writes the rotated image, mask and
+contour CSV for each object. This is the second stage of the pipeline,
+consumed next by `measure`.
+"""
+
 import sys
 from pathlib import Path
 from typing import Optional
