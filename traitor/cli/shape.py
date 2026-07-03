@@ -1,3 +1,16 @@
+"""`traitor shape` (EXPERIMENTAL) -- clusters objects by contour shape.
+
+Reads the CSV produced by `measure`, fits elliptic Fourier descriptors to
+each object's contour, reduces them via PCA, and clusters the result with
+K-Means. Writes the fitted PCA/K-Means models (`pca.pkl`, `km.pkl`; see the
+CWE-502 security note below on why these must never be loaded from an
+untrusted source), the Fourier coefficients, the principal components and
+the cluster assignments, then plots a summary of each cluster's shape.
+Marked experimental: see docs/adr/0002-csv-schema-by-name.md for the
+positional-column contract this command relies on when reading `measure`'s
+output.
+"""
+
 import sys
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
@@ -210,7 +223,7 @@ def shape(
         r_tmp = r[cl == i, :]
         med = geometric_median(r_tmp)
         m = pyefd.reconstruct_contour(
-            pca.inverse_transform(med).reshape(-1, 4), num_points=50
+            pca.inverse_transform(med.reshape(1, -1)).reshape(-1, 4), num_points=50
         )
         axs[i].plot(m[:, 0], m[:, 1], color="green", zorder=10, linewidth=3)
 
@@ -220,7 +233,9 @@ def shape(
         else:
             r_idcs = np.random.choice(np.arange(r_tmp.shape[0]), size=n)
         for c in r_tmp[r_idcs, :]:
-            yx = pyefd.reconstruct_contour(pca.inverse_transform(c).reshape(-1, 4))
+            yx = pyefd.reconstruct_contour(
+                pca.inverse_transform(c.reshape(1, -1)).reshape(-1, 4)
+            )
             axs[i].plot(yx[:, 0], yx[:, 1], alpha=0.25, color="orange")
 
         axs[i].set_aspect("equal")
@@ -242,7 +257,7 @@ def shape(
 
         med = geometric_median(pcs_subset)
         med_contour = pyefd.reconstruct_contour(
-            pca.inverse_transform(med).reshape(-1, 4)
+            pca.inverse_transform(med.reshape(1, -1)).reshape(-1, 4)
         )
         med_poly = patches.Polygon(
             med[:2] + med_contour[:, :2] * 0.1,
